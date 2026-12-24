@@ -1163,12 +1163,26 @@ impl Vm {
             state => return Err(SnapshotError::InvalidState(format!("{state:?}"))),
         };
 
-        let save_result = self.save_microvm_paused(
-            state_path,
-            mem_path,
-            msr_list.as_slice(),
-            reset_vsock_transport,
-        );
+        // Quiesce off-event-loop backends (virtio-blk I/O threads and their
+        // kernel io_uring/AIO writers, a virtio-fs thread pool) so guest memory
+        // is static during the dump. Pausing the vCPUs and occupying the VMM
+        // event loop does not freeze those writers. On quiesce failure the save
+        // is refused rather than racing them; the VM keeps running.
+        let save_result = match self
+            .device_manager
+            .quiesce_virtio_io(std::time::Duration::from_secs(10))
+        {
+            Ok(()) => self.save_microvm_paused(
+                state_path,
+                mem_path,
+                msr_list.as_slice(),
+                reset_vsock_transport,
+            ),
+            Err(e) => Err(SnapshotError::BackendQuiesce(format!("{e}"))),
+        };
+        // Unconditional: covers success, save failure and partial quiesce.
+        // Backends resume before the vCPUs so no request is left stalled.
+        self.device_manager.resume_virtio_io();
         let resume_result = if resume_after_save {
             self.resume_all_vcpus_with_downtime()
         } else {

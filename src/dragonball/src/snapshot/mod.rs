@@ -88,6 +88,12 @@ pub enum SnapshotError {
     #[error("invalid VM snapshot: {0}")]
     InvalidSnapshot(String),
 
+    /// Off-event-loop device backends could not be quiesced before the save, so
+    /// guest memory could not be made static. The save is refused; the VM keeps
+    /// running (backends and vCPUs are resumed).
+    #[error("failed to quiesce device backends: {0}")]
+    BackendQuiesce(String),
+
     /// vCPU manager failure while saving/restoring vCPU state.
     #[error("vcpu manager error: {0}")]
     Vcpu(#[from] crate::vcpu::VcpuManagerError),

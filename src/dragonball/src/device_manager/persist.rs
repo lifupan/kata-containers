@@ -5,6 +5,7 @@
 //! `crate::snapshot`).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use dbs_device::DeviceIo;
 use dbs_virtio_devices::persist::{MmioV2TransportState, VirtioDeviceInfoState};
@@ -12,6 +13,8 @@ use dbs_virtio_devices::Error as VirtioError;
 use serde_derive::{Deserialize, Serialize};
 
 use super::DbsMmioV2Device;
+#[cfg(feature = "host-device")]
+use super::DbsVirtioPciDevice;
 use dbs_virtio_devices::persist::VirtioDevicePersist;
 
 /// Transport-specific snapshot state of a virtio device.
@@ -116,4 +119,37 @@ where
         inner.restore_state(device_info, args)?;
     }
     mmio_dev.restore_state(transport)
+}
+
+/// Quiesce the backend I/O of a virtio device, whichever transport it is on.
+///
+/// Dispatches on the transport like [`save_device_state`], but calls the
+/// transport-independent [`dbs_virtio_devices::VirtioDevice::quiesce_io`] trait
+/// method, so PCI and MMIO are covered uniformly. Backends on the shared event
+/// loop use the default no-op; virtio-blk drains its dedicated I/O threads.
+pub(crate) fn quiesce_device_io(
+    device: &Arc<dyn DeviceIo>,
+    timeout: Duration,
+) -> std::result::Result<(), VirtioError> {
+    if let Some(mmio_dev) = device.as_any().downcast_ref::<DbsMmioV2Device>() {
+        return mmio_dev.state().get_inner_device().quiesce_io(timeout);
+    }
+    #[cfg(feature = "host-device")]
+    if let Some(pci_dev) = device.as_any().downcast_ref::<DbsVirtioPciDevice>() {
+        return pci_dev.device().quiesce_io(timeout);
+    }
+    Err(VirtioError::InvalidInput)
+}
+
+/// Re-enable backend I/O after [`quiesce_device_io`], whichever transport.
+/// Best-effort and idempotent.
+pub(crate) fn resume_device_io(device: &Arc<dyn DeviceIo>) {
+    if let Some(mmio_dev) = device.as_any().downcast_ref::<DbsMmioV2Device>() {
+        mmio_dev.state().get_inner_device().resume_io();
+        return;
+    }
+    #[cfg(feature = "host-device")]
+    if let Some(pci_dev) = device.as_any().downcast_ref::<DbsVirtioPciDevice>() {
+        pci_dev.device().resume_io();
+    }
 }
