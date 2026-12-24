@@ -64,6 +64,11 @@ pub struct DeviceManagerState {
     #[cfg(any(feature = "virtio-fs", feature = "vhost-user-fs"))]
     #[serde(default)]
     pub fs: Option<FsDeviceMgrState>,
+    /// x86 PCI CONFIG_ADDRESS latch (port 0xcf8) of the root device. Carries a
+    /// configuration transaction the guest had in flight when it was paused.
+    #[cfg(all(target_arch = "x86_64", feature = "host-device"))]
+    #[serde(default)]
+    pub pci_config_address: Option<u32>,
     // TODO: balloon, virtio-mem, vhost-net and vhost-user-net are not yet
     // snapshotted. kata-dragonball does not instantiate them, so template
     // save/restore currently covers block, virtio-net, vsock and virtio-fs

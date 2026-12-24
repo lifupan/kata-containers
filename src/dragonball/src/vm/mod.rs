@@ -1307,6 +1307,20 @@ impl Vm {
                     .save_state(())?,
             );
         }
+        // The PCI root's CONFIG_ADDRESS latch is device state, not guest memory:
+        // capture it so a configuration transaction the guest had in flight
+        // survives the snapshot.
+        #[cfg(all(target_arch = "x86_64", feature = "host-device"))]
+        {
+            device_states.pci_config_address = Some(
+                self.device_manager
+                    .pci_system_manager
+                    .lock()
+                    .unwrap()
+                    .pci_root
+                    .config_address(),
+            );
+        }
         // TODO: balloon, virtio-mem, vhost-net and vhost-user-net are not yet
         // snapshotted; kata-dragonball does not instantiate them.
 
@@ -1419,6 +1433,18 @@ impl Vm {
                 .lock()
                 .unwrap()
                 .restore_state(fs_state, ())?;
+        }
+        // Replay the PCI root's CONFIG_ADDRESS latch before the vCPUs resume, so
+        // a CONFIG_DATA access the guest had pending completes against the same
+        // address instead of reading all ones or being discarded.
+        #[cfg(all(target_arch = "x86_64", feature = "host-device"))]
+        if let Some(io_addr) = state.device_states.pci_config_address {
+            self.device_manager
+                .pci_system_manager
+                .lock()
+                .unwrap()
+                .pci_root
+                .set_config_address(io_addr);
         }
         // TODO: balloon, virtio-mem, vhost-net and vhost-user-net are not yet
         // snapshotted; kata-dragonball does not instantiate them.

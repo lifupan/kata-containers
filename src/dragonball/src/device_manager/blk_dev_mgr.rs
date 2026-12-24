@@ -1039,9 +1039,8 @@ impl<'a> dbs_snapshot::Persist<'a> for BlockDeviceMgr {
 
     /// Capture the state of all block devices.
     ///
-    /// The virtual machine must be paused when this is called. Only MMIO
-    /// virtio-blk devices are supported; vhost-user/PCI block devices are
-    /// refused.
+    /// The virtual machine must be paused when this is called. MMIO and PCI
+    /// virtio-blk devices are supported; vhost-user block devices are refused.
     fn save_state(&mut self, _args: ()) -> std::result::Result<Self::State, Self::Error> {
         let mut devices = Vec::new();
         for info in self.info_list.iter() {
